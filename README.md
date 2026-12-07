@@ -568,6 +568,10 @@ docker run -it --rm --gpus all \
 
   This starts the `rfdiffusion` container, mounts the models, inputs, and outputs folders, passes all available GPUs, and then calls the `run_inference.py` script with the parameters specified.
 
+## Related MCP tools
+
+- [UniProt Protein Biology MCP](https://mcpstamp.com/free-servers/uniprot-protein-biology-mcp/) gives AI assistants zero-key access to UniProt protein sequences, annotations, and functional metadata.
+
 ### Conclusion
 
 We are extremely excited to share RFdiffusion with the wider scientific community. We expect to push some updates as and when we make sizeable improvements in the coming months, so do stay tuned. We realize it may take some time to get used to executing RFdiffusion with perfect syntax (sometimes Hydra is hard), so please don't hesitate to create GitHub issues if you need help, we will respond as often as we can. 
