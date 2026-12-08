@@ -28,6 +28,10 @@ REF_ANGLES = util.reference_angles
 
 class Sampler:
 
+    @staticmethod
+    def inference_device():
+        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
     def __init__(self, conf: DictConfig):
         """
         Initialize sampler.
@@ -48,10 +52,7 @@ class Sampler:
 
         """
         self._log = logging.getLogger(__name__)
-        if torch.cuda.is_available():
-            self.device = torch.device("cuda")
-        else:
-            self.device = torch.device("cpu")
+        self.device = self.inference_device()
         needs_model_reload = (
             not self.initialized
             or conf.inference.ckpt_override_path

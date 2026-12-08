@@ -32,6 +32,7 @@ View the RFdiffusion documentation resource maintained by Rosetta Commons [here]
   - [Description](#description)
 - [Table of contents](#table-of-contents)
 - [Getting started / installation](#getting-started--installation)
+  - [Intel Arc Pro B70: fixed unconditional inference](#intel-arc-pro-b70-fixed-unconditional-inference)
     - [Conda Install SE3-Transformer](#conda-install-se3-transformer)
     - [Get PPI Scaffold Examples](#get-ppi-scaffold-examples)
 - [Usage](#usage)
@@ -89,6 +90,31 @@ wget http://files.ipd.uw.edu/pub/RFdiffusion/f572d396fae9206628714fb2ce00f72e/Co
 wget http://files.ipd.uw.edu/pub/RFdiffusion/1befcb9b28e2f778f53d47f18b7597fa/RF_structure_prediction_weights.pt
 ```
 
+
+### Intel Arc Pro B70: fixed unconditional inference
+
+This opt-in source runner generates **one unconditional 64-residue monomer** (FP32, seed 0, 50 steps). It uses PyTorch XPU operations for the two fixed residue-graph layouts, not a general DGL XPU backend. Other sizes, batches, checkpoints and design tasks are outside its scope. The standard inference entry point keeps its CUDA/CPU device selection.
+
+From the root of this checkout on Linux, use a B70 compute node with a working Intel GPU runtime, Python 3.11 and `uv`. No Docker or system-wide Python installation is needed:
+
+```bash
+uv venv --python 3.11 .venv-b70
+uv pip install --python .venv-b70/bin/python --index-url https://download.pytorch.org/whl/xpu 'torch==2.15.0+xpu'
+uv pip install --python .venv-b70/bin/python 'numpy==1.26.4' 'scipy==1.12.0' 'dgl==1.1.3' 'e3nn==0.3.3' 'hydra-core==1.3.2' pyrsistent opt-einsum
+export PYTHONPATH="$PWD:$PWD/env/SE3Transformer" DGLBACKEND=pytorch OMP_NUM_THREADS=8
+export PYTORCH_ENABLE_XPU_FALLBACK=0
+.venv-b70/bin/python -c 'import torch; assert torch.xpu.is_available(); print(torch.xpu.get_device_name(0))'
+```
+
+Download **only** `Base_ckpt.pt` from the weights list above into `models/` and check its digest. Then choose a **new** output directory:
+
+```bash
+echo '0fcf7d7c32b4848030aca3a051e6768de194616f96ba6c38186351a33bfc6eca  models/Base_ckpt.pt' | sha256sum --check -
+.venv-b70/bin/python -m scripts.run_b70 outputs/b70-example
+ls -lh outputs/b70-example/design_0.{pdb,trb}
+```
+
+The log should identify the B70. The PDB contains the backbone; the TRB contains the run metadata and confidence values. The first run may build the diffusion schedule cache. Weights, caches and generated designs are local artifacts, not included in this branch.
 
 ### Conda Install SE3-Transformer
 

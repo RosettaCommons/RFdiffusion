@@ -41,17 +41,11 @@ def main(conf: HydraConfig) -> None:
     if conf.inference.deterministic:
         make_deterministic()
 
-    # Check for available GPU and print result of check
-    if torch.cuda.is_available():
-        device_name = torch.cuda.get_device_name(torch.cuda.current_device())
-        log.info(f"Found GPU with device_name {device_name}. Will run RFdiffusion on {device_name}")
-    else:
-        log.info("////////////////////////////////////////////////")
-        log.info("///// NO GPU DETECTED! Falling back to CPU /////")
-        log.info("////////////////////////////////////////////////")
-
     # Initialize sampler and target/contig.
     sampler = iu.sampler_selector(conf)
+    accelerator = getattr(torch, sampler.device.type) if sampler.device.type in ("cuda", "xpu") else None
+    device_name = accelerator.get_device_name(sampler.device) if accelerator else "CPU"
+    log.info("Running RFdiffusion on %s (%s)", sampler.device, device_name)
 
     # Loop over number of designs to sample.
     design_startnum = sampler.inf_conf.design_startnum
@@ -148,9 +142,7 @@ def main(conf: HydraConfig) -> None:
         trb = dict(
             config=OmegaConf.to_container(sampler._conf, resolve=True),
             plddt=plddt_stack.cpu().numpy(),
-            device=torch.cuda.get_device_name(torch.cuda.current_device())
-            if torch.cuda.is_available()
-            else "CPU",
+            device=device_name,
             time=time.time() - start_time,
         )
         if hasattr(sampler, "contig_map"):
@@ -188,8 +180,8 @@ def main(conf: HydraConfig) -> None:
                 chain_ids=sampler.chain_idx,
             )
 
-        if conf.inference.empty_cache_per_design and torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        if conf.inference.empty_cache_per_design and accelerator:
+            accelerator.empty_cache()
 
         log.info(f"Finished design in {(time.time()-start_time)/60:.2f} minutes")
 
