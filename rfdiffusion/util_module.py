@@ -194,40 +194,70 @@ def make_topk_graph(xyz, pair, idx, top_k=64, kmin=32, eps=1e-6):
 
     return G, pair[b,i,j][...,None]
 
-def make_rotX(angs, eps=1e-6):
+def _normalise_vector(vector, eps=0.0):
+    # Preserve explicitly requested regularisation for nonzero vectors.
+    if eps:
+        norm = torch.linalg.vector_norm(vector, dim=-1, keepdim=True)
+        nonzero = (vector != 0).any(dim=-1, keepdim=True)
+        denominator = torch.where(nonzero, norm + eps, torch.ones_like(norm))
+        return vector / denominator, nonzero.squeeze(-1)
+    # For exact normalization, scaling avoids overflow/underflow. The scale
+    # cancels from the normalized value, so it need not enter the VJP.
+    scale = vector.abs().amax(dim=-1, keepdim=True)
+    nonzero = scale > 0
+    safe_scale = torch.where(nonzero, scale, torch.ones_like(scale)).detach()
+    scaled = vector / safe_scale
+    norm = torch.linalg.vector_norm(scaled, dim=-1, keepdim=True)
+    denominator = torch.where(nonzero, norm, torch.ones_like(norm))
+    return scaled / denominator, nonzero.squeeze(-1)
+
+def _angle_components(angs, eps):
+    pair, nonzero = _normalise_vector(angs, eps)
+    ct = torch.where(nonzero, pair[..., 0], torch.ones_like(pair[..., 0]))
+    st = torch.where(nonzero, pair[..., 1], torch.zeros_like(pair[..., 1]))
+    return ct, st
+
+def make_rotX(angs, eps=0.0):
+    """Rotate about x; zero gives identity. Nonzero eps regularizes the norm."""
     B,L = angs.shape[:2]
-    NORM = torch.linalg.norm(angs, dim=-1) + eps
+    ct, st = _angle_components(angs, eps)
 
     RTs = torch.eye(4,  device=angs.device).repeat(B,L,1,1)
 
-    RTs[:,:,1,1] = angs[:,:,0]/NORM
-    RTs[:,:,1,2] = -angs[:,:,1]/NORM
-    RTs[:,:,2,1] = angs[:,:,1]/NORM
-    RTs[:,:,2,2] = angs[:,:,0]/NORM
+    RTs[:,:,1,1] = ct
+    RTs[:,:,1,2] = -st
+    RTs[:,:,2,1] = st
+    RTs[:,:,2,2] = ct
     return RTs
 
 # rotate about the z axis
-def make_rotZ(angs, eps=1e-6):
+def make_rotZ(angs, eps=0.0):
+    """Rotate about z; zero gives identity. Nonzero eps regularizes the norm."""
     B,L = angs.shape[:2]
-    NORM = torch.linalg.norm(angs, dim=-1) + eps
+    ct, st = _angle_components(angs, eps)
 
     RTs = torch.eye(4,  device=angs.device).repeat(B,L,1,1)
 
-    RTs[:,:,0,0] = angs[:,:,0]/NORM
-    RTs[:,:,0,1] = -angs[:,:,1]/NORM
-    RTs[:,:,1,0] = angs[:,:,1]/NORM
-    RTs[:,:,1,1] = angs[:,:,0]/NORM
+    RTs[:,:,0,0] = ct
+    RTs[:,:,0,1] = -st
+    RTs[:,:,1,0] = st
+    RTs[:,:,1,1] = ct
     return RTs
 
 # rotate about an arbitrary axis
-def make_rot_axis(angs, u, eps=1e-6):
+def make_rot_axis(angs, u, eps=0.0):
+    """Rotate about an axis; a zero pair or axis gives identity.
+
+    Nonzero eps regularizes the angle-pair norm.
+    """
     B,L = angs.shape[:2]
-    NORM = torch.linalg.norm(angs, dim=-1) + eps
+    ct, st = _angle_components(angs, eps)
+    u, axis_nonzero = _normalise_vector(u)
+    ct = torch.where(axis_nonzero, ct, torch.ones_like(ct))
+    st = torch.where(axis_nonzero, st, torch.zeros_like(st))
 
     RTs = torch.eye(4,  device=angs.device).repeat(B,L,1,1)
 
-    ct = angs[:,:,0]/NORM
-    st = angs[:,:,1]/NORM
     u0 = u[:,:,0]
     u1 = u[:,:,1]
     u2 = u[:,:,2]
