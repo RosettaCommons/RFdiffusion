@@ -437,6 +437,14 @@ class Sampler:
             atom_mask_mapped = torch.full((L_mapped, 27), False)
             atom_mask_mapped[contig_map.hal_idx0] = mask_27[contig_map.ref_idx0]
 
+        # Keep input provenance for fixed-sequence motif sidechains; generated
+        # residues must not inherit this observation mask.
+        self._motif_source_mask = atom_mask_mapped.clone()
+        self._motif_source_seq = torch.full((L_mapped,), -1, dtype=seq_orig.dtype)
+        self._motif_source_seq[contig_map.hal_idx0] = seq_orig[contig_map.ref_idx0]
+        # This initializer calls diffuse_pose with its sidechain-copy default.
+        self._motif_sidechains_available = True
+
         # Diffuse the contig-mapped coordinates
         if self.diffuser_conf.partial_T:
             assert (
@@ -658,9 +666,33 @@ class Sampler:
         ### alpha_t ###
         ###############
         seq_tmp = t1d[..., :-1].argmax(dim=-1).reshape(-1, L)
+        # Unknown/generated rows retain upstream behavior. Only fixed motif
+        # rows with known identity and observed frame anchors have provenance.
+        atom_presence = None
+        baseline_mask = None
+        if (
+            hasattr(self, "_motif_source_mask")
+            and self.symmetry is None
+        ):
+            source_mask = self._motif_source_mask
+            eligible = self.mask_str.reshape(-1) & self.mask_seq.reshape(-1)
+            eligible &= seq_tmp[0] == self._motif_source_seq
+            eligible &= source_mask[:, :3].all(dim=-1)
+            eligible &= torch.isfinite(xyz_t[0, 0, :, :3]).all(dim=(-1, -2))
+            visible = source_mask & torch.isfinite(xyz_t[0, 0]).all(dim=-1)
+            if not self._motif_sidechains_available:
+                visible[:, 3:] = False
+            atom_presence = torch.where(eligible[:, None], visible, torch.ones_like(visible))[None]
+            baseline_mask = util.get_tor_mask(seq_tmp, TOR_INDICES)
         alpha, _, alpha_mask, _ = util.get_torsions(
-            xyz_t.reshape(-1, L, 27, 3), seq_tmp, TOR_INDICES, TOR_CAN_FLIP, REF_ANGLES
+            xyz_t.reshape(-1, L, 27, 3), seq_tmp, TOR_INDICES, TOR_CAN_FLIP, REF_ANGLES,
+            mask_in=atom_presence,
         )
+        if atom_presence is not None:
+            # CG bend requires both CB and CG, not only the latter.
+            alpha_mask[..., 9] &= atom_presence[..., 4] & atom_presence[..., 5]
+            newly_invalid = baseline_mask & ~alpha_mask
+            alpha = torch.where(newly_invalid[..., None], alpha.new_tensor([1.0, 0.0]), alpha)
         alpha_mask = torch.logical_and(alpha_mask, ~torch.isnan(alpha[..., 0]))
         alpha[torch.isnan(alpha)] = 0.0
         alpha = alpha.reshape(1, -1, L, 10, 2)
@@ -886,6 +918,8 @@ class SelfConditioning(Sampler):
                 align_motif=self.inf_conf.align_motif,
                 include_motif_sidechains=self.preprocess_conf.motif_sidechain_input,
             )
+            if hasattr(self, "_motif_sidechains_available"):
+                self._motif_sidechains_available &= bool(self.preprocess_conf.motif_sidechain_input)
             self._log.info(
                 f"Timestep {t}, input to next step: { seq2chars(torch.argmax(seq_t_1, dim=-1).tolist())}"
             )
@@ -1130,6 +1164,9 @@ class ScaffoldedSampler(SelfConditioning):
         else:
             self.t_step_input = int(self.diffuser_conf.T)
         t_list = np.arange(1, self.t_step_input + 1)
+        self._motif_source_mask = atom_mask.clone()
+        self._motif_source_seq = seq_T.clone()
+        self._motif_sidechains_available = bool(self.preprocess_conf.motif_sidechain_input)
         seq_T = torch.nn.functional.one_hot(seq_T, num_classes=22).float()
 
         fa_stack, xyz_true = self.diffuser.diffuse_pose(
