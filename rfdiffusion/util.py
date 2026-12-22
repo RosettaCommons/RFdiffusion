@@ -115,7 +115,7 @@ def get_tor_mask(seq, torsion_indices, mask_in=None):
         ti1 = torch.gather(mask_in, 2, torsion_indices[seq, :, 1])
         ti2 = torch.gather(mask_in, 2, torsion_indices[seq, :, 2])
         ti3 = torch.gather(mask_in, 2, torsion_indices[seq, :, 3])
-        is_valid = torch.stack((ti0, ti1, ti2, ti3), dim=-2).all(dim=-1)
+        is_valid = torch.stack((ti0, ti1, ti2, ti3), dim=-1).all(dim=-1)
         tors_mask[..., 3:7] = torch.logical_and(tors_mask[..., 3:7], is_valid)
         tors_mask[:, :, 7] = torch.logical_and(
             tors_mask[:, :, 7], mask_in[:, :, 4]
