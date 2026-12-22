@@ -68,8 +68,22 @@ def igso3_density_angle(omega, t, L=L_default):
 # grad_R log IGSO3(R; I_3, t)
 def igso3_score(R, t, L=L_default):
     omega = Omega(R)
-    unit_vector = np.einsum('Nij,Njk->Nik', R, log(R))/omega[:, None, None]
-    return unit_vector * d_logf_d_omega(omega, t, L)[:, None, None]
+    tangent = np.einsum('Nij,Njk->Nik', R, log(R))
+    unit_vector = np.divide(
+        tangent, omega[:, None, None], out=np.zeros_like(tangent, dtype=np.result_type(tangent, omega)),
+        where=omega[:, None, None] != 0,
+    )
+    score_norm = np.zeros_like(omega)
+    small = (omega > 0) & (omega < 1e-5)
+    if np.any(small):
+        ell = np.arange(L, dtype=np.float64)
+        weight = (2 * ell + 1)**2 * np.exp(-ell * (ell + 1) * float(t) / 2)
+        curvature = -np.sum(weight * ell * (ell + 1)) / (3 * np.sum(weight))
+        score_norm[small] = curvature * omega[small]
+    regular = omega >= 1e-5
+    if np.any(regular):
+        score_norm[regular] = d_logf_d_omega(omega[regular], t, L)
+    return unit_vector * score_norm[:, None, None]
 
 def calculate_igso3(*, num_sigma, num_omega, min_sigma, max_sigma):
     """calculate_igso3 pre-computes numerical approximations to the IGSO3 cdfs

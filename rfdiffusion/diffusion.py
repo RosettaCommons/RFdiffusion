@@ -355,7 +355,8 @@ class IGSO3:
             self.igso3_vals["discrete_omega"],
             self.igso3_vals["score_norm"][sigma_idx],
         )
-        return score_norm_t
+        first_angle = self.igso3_vals["discrete_omega"][0]
+        return score_norm_t * np.clip(np.asarray(omega) / first_angle, 0.0, 1.0)
 
     def score_vec(self, ts, vec):
         """score_vec computes the score of the IGSO(3) density as a rotation
@@ -376,16 +377,11 @@ class IGSO3:
         all_score_norm = []
         for i, t in enumerate(ts):
             omega_t = omega[i]
-            t_idx = t - 1
-            sigma_idx = self.t_to_idx(t)
-            score_norm_t = np.interp(
-                omega_t,
-                self.igso3_vals["discrete_omega"],
-                self.igso3_vals["score_norm"][sigma_idx],
-            )[:, None]
+            score_norm_t = self.score_norm(t, omega_t)[:, None]
             all_score_norm.append(score_norm_t)
         score_norm = np.stack(all_score_norm, axis=0)
-        return score_norm * vec / omega[..., None]
+        numerator = score_norm * vec
+        return np.divide(numerator, omega[..., None], out=np.zeros_like(numerator), where=omega[..., None] != 0)
 
     def exp_score_norm(self, ts):
         """exp_score_norm returns the expected value of norm of the score for
@@ -504,7 +500,8 @@ class IGSO3:
         # R_t @ hat(Score_approx) is the score approximation in the Lie algebra
         # SO(3) (i.e. the output of Algorithm 1)
         Omega = torch.linalg.norm(R_0t_rotvec, axis=-1).numpy()
-        Score_approx = R_0t_rotvec * (self.score_norm(t, Omega) / Omega)[:, None]
+        score_scale = np.divide(self.score_norm(t, Omega), Omega, out=np.zeros_like(Omega), where=Omega != 0)
+        Score_approx = R_0t_rotvec * score_scale[:, None]
 
         # Compute scaling for score and sampled noise (following Eq 6 of [2])
         continuous_t = t / self.T
