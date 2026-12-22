@@ -191,8 +191,8 @@ class SCPred(nn.Module):
         state = self.norm_si(state)
         si = self.linear_s0(seq) + self.linear_si(state)
 
-        si = si + self.linear_2(F.relu_(self.linear_1(F.relu_(si))))
-        si = si + self.linear_4(F.relu_(self.linear_3(F.relu_(si))))
+        si = si + self.linear_2(F.relu_(self.linear_1(F.relu(si))))
+        si = si + self.linear_4(F.relu_(self.linear_3(F.relu(si))))
 
         si = self.linear_out(F.relu_(si))
         return si.view(B, L, 10, 2)
