@@ -26,7 +26,7 @@ def log(R): return hat(Log(R))
 def Exp(A): return torch.tensor(Rotation.from_rotvec(A.numpy()).as_matrix())
 
 # Angle of rotation SO(3) to R^+
-def Omega(R): return np.linalg.norm(log(R), axis=[-2, -1])/np.sqrt(2.)
+def Omega(R): return np.linalg.norm(log(R), axis=(-2, -1))/np.sqrt(2.)
 
 L_default = 2000
 def f_igso3(omega, t, L=L_default):
