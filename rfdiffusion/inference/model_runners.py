@@ -1210,5 +1210,12 @@ class ScaffoldedSampler(SelfConditioning):
 
         if self.target:
             idx_pdb[:, self.binderlen :] += 200
+            # A non-cyclic binder and target are separate chains. Use the
+            # same invalid terminal-angle representation as get_torsions.
+            if not self._conf.inference.cyclic and 0 < self.binderlen < self.L:
+                alpha_t = alpha_t.clone()
+                terminal = alpha_t.new_tensor([1.0, 0.0, 0.0])
+                alpha_t[:, :, self.binderlen - 1, 0:3] = terminal
+                alpha_t[:, :, self.binderlen, 3:6] = terminal
 
         return msa_masked, msa_full, seq, xyz_prev, idx_pdb, t1d, t2d, xyz_t, alpha_t
