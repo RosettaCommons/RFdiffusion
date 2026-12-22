@@ -784,7 +784,7 @@ class Sampler:
                 align_motif=self.inf_conf.align_motif,
             )
         else:
-            x_t_1 = torch.clone(px0).to(x_t.device)
+            x_t_1 = self._finalize_pose(px0, x_t)
             seq_t_1 = torch.clone(seq_init)
             px0 = px0.to(x_t.device)
 
@@ -792,6 +792,16 @@ class Sampler:
             x_t_1, seq_t_1 = self.symmetry.apply_symmetry(x_t_1, seq_t_1)
 
         return px0, x_t_1, seq_t_1, plddt
+
+
+    def _finalize_pose(self, px0, x_t):
+        """Align the final prediction and restore fixed motif backbone atoms."""
+        motif_mask = self.mask_str.reshape(-1).to(x_t.device)
+        if self.inf_conf.align_motif and motif_mask.any():
+            px0 = self.denoiser.align_to_xt_motif(px0, x_t, motif_mask)
+        x_t_1 = px0.to(x_t.device).clone()
+        x_t_1[motif_mask, :3] = x_t[motif_mask, :3]
+        return x_t_1
 
 
 class SelfConditioning(Sampler):
@@ -890,7 +900,7 @@ class SelfConditioning(Sampler):
                 f"Timestep {t}, input to next step: { seq2chars(torch.argmax(seq_t_1, dim=-1).tolist())}"
             )
         else:
-            x_t_1 = torch.clone(px0).to(x_t.device)
+            x_t_1 = self._finalize_pose(px0, x_t)
             px0 = px0.to(x_t.device)
 
         ######################
