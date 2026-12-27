@@ -49,7 +49,8 @@ def f_igso3(omega, t, L=L_default):
         t: variance parameter of IGSO(3), maps onto time in Brownian motion
         L: Truncation level
     """
-    ls = torch.arange(L)[None]  # of shape [1, L]
+    dtype = torch.promote_types(omega.dtype, torch.float32)
+    ls = torch.arange(L, dtype=dtype, device=omega.device)[None]  # of shape [1, L]
     return ((2*ls + 1) * torch.exp(-ls*(ls+1)*t/2) *
              torch.sin(omega[:, None]*(ls+1/2)) / torch.sin(omega[:, None]/2)).sum(dim=-1)
 
